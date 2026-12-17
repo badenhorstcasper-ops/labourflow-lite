@@ -946,14 +946,16 @@ export type Database = {
           decided_at: string | null
           decided_by: string | null
           description: string | null
+          external_url: string | null
           id: string
           mime_type: string | null
+          proposed_copy: string | null
           reject_reason: string | null
           salesperson_id: string
           share_with_partners: boolean
           size: number | null
           status: Database["public"]["Enums"]["marketing_submission_status"]
-          storage_path: string
+          storage_path: string | null
           title: string
           updated_at: string
         }
@@ -963,14 +965,16 @@ export type Database = {
           decided_at?: string | null
           decided_by?: string | null
           description?: string | null
+          external_url?: string | null
           id?: string
           mime_type?: string | null
+          proposed_copy?: string | null
           reject_reason?: string | null
           salesperson_id: string
           share_with_partners?: boolean
           size?: number | null
           status?: Database["public"]["Enums"]["marketing_submission_status"]
-          storage_path: string
+          storage_path?: string | null
           title: string
           updated_at?: string
         }
@@ -979,14 +983,16 @@ export type Database = {
           decided_at?: string | null
           decided_by?: string | null
           description?: string | null
+          external_url?: string | null
           id?: string
           mime_type?: string | null
+          proposed_copy?: string | null
           reject_reason?: string | null
           salesperson_id?: string
           share_with_partners?: boolean
           size?: number | null
           status?: Database["public"]["Enums"]["marketing_submission_status"]
-          storage_path?: string
+          storage_path?: string | null
           title?: string
           updated_at?: string
         }
@@ -1888,7 +1894,11 @@ export type Database = {
     Enums: {
       app_role: "admin" | "moderator" | "user"
       commission_status: "pending" | "paid"
-      marketing_submission_status: "pending" | "approved" | "rejected"
+      marketing_submission_status:
+        | "pending"
+        | "approved"
+        | "rejected"
+        | "changes_requested"
       mc_outcome: "pending" | "verified" | "inconclusive" | "discrepancy"
       salesperson_status:
         | "pending_approval"
@@ -2025,7 +2035,12 @@ export const Constants = {
     Enums: {
       app_role: ["admin", "moderator", "user"],
       commission_status: ["pending", "paid"],
-      marketing_submission_status: ["pending", "approved", "rejected"],
+      marketing_submission_status: [
+        "pending",
+        "approved",
+        "rejected",
+        "changes_requested",
+      ],
       mc_outcome: ["pending", "verified", "inconclusive", "discrepancy"],
       salesperson_status: [
         "pending_approval",

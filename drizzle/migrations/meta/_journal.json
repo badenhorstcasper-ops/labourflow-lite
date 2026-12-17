@@ -29,6 +29,13 @@
       "when": 1794847665294,
       "tag": "0003_lock_role_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797549841811,
+      "tag": "0004_partner_submissions_copy_links_changes_requested",
+      "breakpoints": true
     }
   ]
 }

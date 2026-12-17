@@ -11,7 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Loader2, Upload, Trash2, Copy, Check } from "lucide-react";
+import { Loader2, Upload, Trash2, Copy, Check, Download, ExternalLink } from "lucide-react";
 import BackHomeBar from "@/components/BackHomeBar";
 
 type Asset = { name: string; size: number };
@@ -21,10 +21,12 @@ type Submission = {
   salesperson_id: string;
   title: string;
   description: string | null;
-  storage_path: string;
+  proposed_copy: string | null;
+  external_url: string | null;
+  storage_path: string | null;
   mime_type: string | null;
   share_with_partners: boolean;
-  status: "pending" | "approved" | "rejected";
+  status: "pending" | "approved" | "changes_requested" | "rejected";
   reject_reason: string | null;
   created_at: string;
 };
@@ -41,9 +43,9 @@ export default function PartnerMarketing() {
   // upload dialog state
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [proposedCopy, setProposedCopy] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [textBody, setTextBody] = useState("");
+  const [externalUrl, setExternalUrl] = useState("");
   const [share, setShare] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -104,42 +106,47 @@ export default function PartnerMarketing() {
   async function submitUpload() {
     if (!salespersonId) return;
     if (!title.trim()) { toast.error("Please add a title"); return; }
-    if (!file && !textBody.trim()) { toast.error("Attach a file or write a text message"); return; }
+    const copy = proposedCopy.trim();
+    let url = externalUrl.trim();
+    if (!copy && !file && !url) {
+      toast.error("Add your ad copy, attach a file, or paste a link");
+      return;
+    }
     if (file && file.size > 25 * 1024 * 1024) { toast.error("File must be under 25 MB"); return; }
+    if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
 
     setUploading(true);
     try {
-      const isText = !file;
-      const filename = isText
-        ? `${Date.now()}-${title.replace(/[^a-zA-Z0-9._-]/g, "_")}.txt`
-        : `${Date.now()}-${file!.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-      const path = `submissions/${salespersonId}/${filename}`;
-      const body: Blob = isText ? new Blob([textBody], { type: "text/plain" }) : file!;
-      const mime = isText ? "text/plain" : (file!.type || "application/octet-stream");
-      const size = isText ? body.size : file!.size;
-
-      const { error: upErr } = await supabase.storage.from("partner-marketing").upload(path, body, {
-        contentType: mime, upsert: false,
-      });
-      if (upErr) throw upErr;
+      let path: string | null = null;
+      if (file) {
+        path = `submissions/${salespersonId}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+        const { error: upErr } = await supabase.storage.from("partner-marketing").upload(path, file, {
+          contentType: file.type || "application/octet-stream", upsert: false,
+        });
+        if (upErr) throw upErr;
+      }
 
       const { error: insErr } = await supabase.from("partner_marketing_submissions").insert({
         salesperson_id: salespersonId,
         title: title.trim(),
-        description: description.trim() || null,
+        proposed_copy: copy || null,
+        external_url: url || null,
         storage_path: path,
-        mime_type: mime,
-        size,
+        mime_type: file ? (file.type || "application/octet-stream") : null,
+        size: file ? file.size : null,
         share_with_partners: share,
         status: "pending",
       });
-      if (insErr) throw insErr;
+      if (insErr) {
+        if (path) await supabase.storage.from("partner-marketing").remove([path]);
+        throw insErr;
+      }
 
       toast.success("Submitted for approval");
-      setOpen(false); setTitle(""); setDescription(""); setFile(null); setTextBody(""); setShare(false);
+      setOpen(false); setTitle(""); setProposedCopy(""); setFile(null); setExternalUrl(""); setShare(false);
       await loadSubmissions(salespersonId);
     } catch (e: any) {
-      toast.error(e.message || "Upload failed");
+      toast.error(e.message || "Could not submit");
     } finally {
       setUploading(false);
     }
@@ -148,7 +155,7 @@ export default function PartnerMarketing() {
   async function deleteMine(sub: Submission) {
     if (sub.status !== "pending") return;
     if (!confirm("Delete this pending submission?")) return;
-    await supabase.storage.from("partner-marketing").remove([sub.storage_path]);
+    if (sub.storage_path) await supabase.storage.from("partner-marketing").remove([sub.storage_path]);
     const { error } = await supabase.from("partner_marketing_submissions").delete().eq("id", sub.id);
     if (error) { toast.error(error.message); return; }
     if (salespersonId) await loadSubmissions(salespersonId);
@@ -249,17 +256,50 @@ export default function PartnerMarketing() {
             </Card>
 
             <Card>
-              <CardHeader>
-                <CardTitle className="flex flex-wrap items-center gap-2">
-                  Downloadable Client-Pitch Video
-                  <Badge variant="secondary">Coming soon</Badge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
+              <CardHeader><CardTitle>Client-Pitch Video</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                <video
+                  controls
+                  playsInline
+                  preload="metadata"
+                  poster="/partner-assets/cara_partner_client_pitch_4x5_cover.jpg"
+                  src="/partner-assets/cara_partner_client_pitch_4x5.mp4"
+                  className="w-full max-w-sm mx-auto rounded-lg border bg-black aspect-[4/5] object-contain"
+                />
                 <p className="text-sm text-muted-foreground">
-                  A short, WhatsApp-ready client-pitch video will appear here shortly for you to
-                  download and share with prospective clients.
+                  WhatsApp-ready 4:5 video (3.3 MB) — download and share directly with prospective
+                  clients alongside your referral link.
                 </p>
+                <Button asChild className="w-full sm:w-auto">
+                  <a href="/partner-assets/cara_partner_client_pitch_4x5.mp4" download="cara_partner_client_pitch_4x5.mp4">
+                    <Download className="h-4 w-4 mr-2" />Download Video
+                  </a>
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader><CardTitle>Official Brand Assets</CardTitle></CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {BRAND_ASSETS.map((a) => (
+                    <div key={a.file} className="flex flex-col rounded-lg border bg-muted/30 p-3">
+                      <img
+                        src={`/partner-assets/${a.file}`}
+                        alt={a.title}
+                        loading="lazy"
+                        className="h-40 w-full rounded-md border bg-background object-contain"
+                      />
+                      <p className="mt-3 text-sm font-semibold">{a.title}</p>
+                      <p className="text-xs text-muted-foreground">{a.subtitle}</p>
+                      <Button asChild variant="outline" className="mt-3 w-full">
+                        <a href={`/partner-assets/${a.file}`} download={a.file}>
+                          <Download className="h-4 w-4 mr-2" />Download
+                        </a>
+                      </Button>
+                    </div>
+                  ))}
+                </div>
               </CardContent>
             </Card>
 
@@ -296,12 +336,10 @@ export default function PartnerMarketing() {
                 ) : (
                   <ul className="divide-y">
                     {community.map((s) => (
-                      <li key={s.id} className="py-3 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="font-medium truncate">{s.title}</div>
-                          {s.description && <div className="text-xs text-muted-foreground truncate">{s.description}</div>}
-                        </div>
-                        <Button size="sm" variant="outline" onClick={() => download(s.storage_path)}>Download</Button>
+                      <li key={s.id} className="py-3 space-y-2">
+                        <div className="font-medium break-words">{s.title}</div>
+                        <CopyBlock text={[s.proposed_copy, s.description].filter(Boolean).join("\n\n")} />
+                        <SubmissionLinks sub={s} onDownload={download} />
                       </li>
                     ))}
                   </ul>
@@ -314,31 +352,34 @@ export default function PartnerMarketing() {
             <div className="flex justify-end">
               <Dialog open={open} onOpenChange={setOpen}>
                 <DialogTrigger asChild>
-                  <Button><Upload className="h-4 w-4 mr-2" />Upload my own material</Button>
+                  <Button className="w-full sm:w-auto"><Upload className="h-4 w-4 mr-2" />Submit custom ad / creative</Button>
                 </DialogTrigger>
-                <DialogContent className="max-w-lg">
+                <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
                   <DialogHeader>
-                    <DialogTitle>Submit for approval</DialogTitle>
+                    <DialogTitle>Submit custom ad / creative for approval</DialogTitle>
                   </DialogHeader>
                   <div className="space-y-3">
                     <div>
-                      <Label>Title</Label>
-                      <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. WhatsApp opener" />
+                      <Label htmlFor="sub-title">Title / Ad idea</Label>
+                      <Input id="sub-title" value={title} onChange={(e) => setTitle(e.target.value)}
+                        placeholder="e.g. Facebook post for SME owners" />
                     </div>
                     <div>
-                      <Label>Short description (optional)</Label>
-                      <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+                      <Label htmlFor="sub-copy">Proposed CTA / ad copy</Label>
+                      <Textarea id="sub-copy" rows={4} value={proposedCopy} onChange={(e) => setProposedCopy(e.target.value)}
+                        placeholder="Write your proposed headline, post copy, WhatsApp message, or CTA..." />
+                      <p className="mt-1 text-xs text-muted-foreground">Optional if you attach a file or add a link.</p>
                     </div>
                     <div>
-                      <Label>Attach file (image / video / PDF, up to 25 MB)</Label>
-                      <Input type="file" accept="image/*,video/*,application/pdf"
+                      <Label htmlFor="sub-file">Attach creative file (optional)</Label>
+                      <Input id="sub-file" type="file" accept="image/*,video/*,application/pdf"
                         onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                      <p className="mt-1 text-xs text-muted-foreground">Image / video / PDF, up to 25 MB.</p>
                     </div>
-                    <div className="text-center text-xs text-muted-foreground">— OR —</div>
                     <div>
-                      <Label>Text-only ad / message</Label>
-                      <Textarea rows={4} value={textBody} onChange={(e) => setTextBody(e.target.value)}
-                        placeholder="Paste the message you'd share on WhatsApp/social..." />
+                      <Label htmlFor="sub-url">External creative link (optional)</Label>
+                      <Input id="sub-url" type="url" inputMode="url" value={externalUrl} onChange={(e) => setExternalUrl(e.target.value)}
+                        placeholder="https://canva.com/... or Google Drive / Facebook draft link" />
                     </div>
                     <div className="flex items-start gap-2 pt-2">
                       <Checkbox id="share" checked={share} onCheckedChange={(v) => setShare(!!v)} />
@@ -363,31 +404,36 @@ export default function PartnerMarketing() {
               </p>
             ) : mine.map((s) => (
               <Card key={s.id}>
-                <CardContent className="pt-4 flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold">{s.title}</span>
-                      <StatusBadge status={s.status} />
-                      {s.share_with_partners && <Badge variant="outline">Shared</Badge>}
+                <CardContent className="pt-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold break-words">{s.title}</span>
+                        <StatusBadge status={s.status} />
+                        {s.share_with_partners && <Badge variant="outline">Shared</Badge>}
+                      </div>
+                      <div className="text-xs text-muted-foreground mt-1">
+                        {new Date(s.created_at).toLocaleString()}
+                      </div>
                     </div>
-                    <div className="text-xs text-muted-foreground mt-1">
-                      {new Date(s.created_at).toLocaleString()}
-                    </div>
-                    {s.description && <p className="text-sm mt-2 whitespace-pre-wrap">{s.description}</p>}
-                    {s.reject_reason && (
-                      <p className="text-xs text-destructive mt-1">Reason: {s.reject_reason}</p>
-                    )}
-                  </div>
-                  <div className="flex flex-col gap-2 shrink-0">
-                    {s.status === "approved" && (
-                      <Button size="sm" variant="outline" onClick={() => download(s.storage_path)}>Download</Button>
-                    )}
                     {s.status === "pending" && (
-                      <Button size="sm" variant="ghost" onClick={() => deleteMine(s)}>
-                        <Trash2 className="h-3 w-3" />
+                      <Button size="sm" variant="ghost" aria-label="Delete submission" onClick={() => deleteMine(s)}>
+                        <Trash2 className="h-4 w-4" />
                       </Button>
                     )}
                   </div>
+                  <CopyBlock text={[s.proposed_copy, s.description].filter(Boolean).join("\n\n")} />
+                  {s.reject_reason && (
+                    <div className={`rounded-md border-l-4 p-3 text-sm ${
+                      s.status === "rejected"
+                        ? "border-destructive bg-destructive/10"
+                        : "border-orange-500 bg-orange-500/10"
+                    }`}>
+                      <p className="font-semibold">Reviewer feedback:</p>
+                      <p className="mt-1 whitespace-pre-wrap break-words">{s.reject_reason}</p>
+                    </div>
+                  )}
+                  <SubmissionLinks sub={s} onDownload={download} />
                 </CardContent>
               </Card>
             ))}
@@ -398,11 +444,46 @@ export default function PartnerMarketing() {
   );
 }
 
+const BRAND_ASSETS = [
+  { file: "new_logo_inreco_cara.jpg", title: "Official CARA Logo", subtitle: "Official iNRECO CARA logo (JPG)" },
+  { file: "cara_phone_inreco_fb_link_1200x628.png", title: "Facebook Link Image (1200×628)", subtitle: "1.91:1 Facebook link preview (PNG)" },
+  { file: "cara_partner_client_pitch_4x5_cover.jpg", title: "Video Cover Image", subtitle: "4:5 video cover / social post (JPG)" },
+];
+
+function CopyBlock({ text }: { text: string }) {
+  if (!text) return null;
+  return (
+    <p className="rounded-md border bg-muted/30 p-3 text-sm whitespace-pre-wrap break-words">{text}</p>
+  );
+}
+
+function SubmissionLinks({ sub, onDownload }: { sub: Submission; onDownload: (path: string) => void }) {
+  if (!sub.external_url && !sub.storage_path) return null;
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row">
+      {sub.external_url && (
+        <Button asChild variant="outline" className="w-full sm:w-auto">
+          <a href={sub.external_url} target="_blank" rel="noopener noreferrer">
+            <ExternalLink className="h-4 w-4 mr-2" />Open link
+          </a>
+        </Button>
+      )}
+      {sub.storage_path && (
+        <Button variant="outline" className="w-full sm:w-auto" onClick={() => onDownload(sub.storage_path!)}>
+          <Download className="h-4 w-4 mr-2" />Download file
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    pending: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-    approved: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
-    rejected: "bg-destructive/15 text-destructive",
+  const map: Record<string, { label: string; cls: string }> = {
+    pending: { label: "Pending", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-400" },
+    approved: { label: "Approved", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" },
+    changes_requested: { label: "Changes requested", cls: "bg-orange-500/15 text-orange-700 dark:text-orange-400" },
+    rejected: { label: "Rejected", cls: "bg-destructive/15 text-destructive" },
   };
-  return <span className={`text-xs px-2 py-0.5 rounded-full ${map[status] || ""}`}>{status}</span>;
+  const m = map[status] ?? { label: status, cls: "" };
+  return <span className={`text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${m.cls}`}>{m.label}</span>;
 }

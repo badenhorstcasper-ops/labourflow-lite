@@ -8,22 +8,26 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Loader2, Upload, Trash2, Check, X, Copy } from "lucide-react";
+import { Loader2, Upload, Trash2, Check, X, Copy, ExternalLink, Download, MessageSquareWarning } from "lucide-react";
 import BackHomeBar from "@/components/BackHomeBar";
 import { signInPath } from "@/lib/authRedirect";
 
 type OfficialAsset = { name: string; size: number };
+
+type SubmissionStatus = "pending" | "approved" | "changes_requested" | "rejected";
 
 type Submission = {
   id: string;
   salesperson_id: string;
   title: string;
   description: string | null;
-  storage_path: string;
+  proposed_copy: string | null;
+  external_url: string | null;
+  storage_path: string | null;
   mime_type: string | null;
   size: number | null;
   share_with_partners: boolean;
-  status: "pending" | "approved" | "rejected";
+  status: SubmissionStatus;
   reject_reason: string | null;
   created_at: string;
   salesperson?: { full_name: string; referral_code: string; email: string } | null;
@@ -36,6 +40,8 @@ export default function AdminMarketing() {
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [uploading, setUploading] = useState(false);
   const [textNote, setTextNote] = useState({ title: "", body: "" });
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [deciding, setDeciding] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -114,23 +120,32 @@ export default function AdminMarketing() {
     toast.success("Link copied (1h)");
   }
 
-  async function decide(sub: Submission, approve: boolean) {
-    const reason = approve ? null : (prompt("Reason for rejection (optional):") || "");
+  async function openFile(fullPath: string) {
+    const { data, error } = await supabase.storage.from("partner-marketing").createSignedUrl(fullPath, 3600);
+    if (error || !data?.signedUrl) { toast.error("Could not open the file"); return; }
+    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+  }
+
+  async function decide(sub: Submission, status: Exclude<SubmissionStatus, "pending">) {
+    const note = (notes[sub.id] ?? sub.reject_reason ?? "").trim();
+    setDeciding(sub.id);
     const { data: { session } } = await supabase.auth.getSession();
     const { error } = await supabase.from("partner_marketing_submissions").update({
-      status: approve ? "approved" : "rejected",
-      reject_reason: reason,
+      status,
+      reject_reason: note || null,
       decided_at: new Date().toISOString(),
       decided_by: session?.user.id,
     }).eq("id", sub.id);
+    setDeciding(null);
     if (error) { toast.error(error.message); return; }
-    toast.success(approve ? "Approved" : "Rejected");
+    toast.success(status === "approved" ? "Approved" : status === "rejected" ? "Rejected" : "Changes requested");
+    setNotes((n) => { const { [sub.id]: _drop, ...rest } = n; return rest; });
     await loadSubmissions();
   }
 
   async function deleteSubmission(sub: Submission) {
     if (!confirm("Delete this submission and its file?")) return;
-    await supabase.storage.from("partner-marketing").remove([sub.storage_path]);
+    if (sub.storage_path) await supabase.storage.from("partner-marketing").remove([sub.storage_path]);
     const { error } = await supabase.from("partner_marketing_submissions").delete().eq("id", sub.id);
     if (error) { toast.error(error.message); return; }
     toast.success("Deleted");
@@ -218,11 +233,11 @@ export default function AdminMarketing() {
             <p className="text-sm text-muted-foreground py-8 text-center">No partner submissions yet.</p>
           ) : submissions.map((s) => (
             <Card key={s.id}>
-              <CardContent className="pt-4">
+              <CardContent className="pt-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 mb-1 flex-wrap">
-                      <span className="font-semibold">{s.title}</span>
+                      <span className="font-semibold break-words">{s.title}</span>
                       <StatusBadge status={s.status} />
                       {s.share_with_partners && <Badge variant="outline">Opt-in shared</Badge>}
                     </div>
@@ -230,30 +245,64 @@ export default function AdminMarketing() {
                       {s.salesperson?.full_name ?? "?"} · {s.salesperson?.referral_code ?? ""} ·{" "}
                       {new Date(s.created_at).toLocaleString()}
                     </div>
-                    {s.description && <p className="text-sm mt-2 whitespace-pre-wrap">{s.description}</p>}
-                    {s.reject_reason && (
-                      <p className="text-xs text-destructive mt-1">Rejected: {s.reject_reason}</p>
-                    )}
-                    <div className="mt-2">
-                      <Button size="sm" variant="link" className="p-0 h-auto"
-                        onClick={() => copyLink(s.storage_path)}>
-                        <Copy className="h-3 w-3 mr-1" />Preview link (1h)
-                      </Button>
-                    </div>
                   </div>
-                  <div className="flex flex-col gap-2 shrink-0">
-                    {s.status === "pending" && (
+                  <Button size="sm" variant="ghost" aria-label="Delete submission" onClick={() => deleteSubmission(s)}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+
+                {(s.proposed_copy || s.description) && (
+                  <p className="rounded-md border bg-muted/30 p-3 text-sm whitespace-pre-wrap break-words">
+                    {[s.proposed_copy, s.description].filter(Boolean).join("\n\n")}
+                  </p>
+                )}
+
+                {(s.external_url || s.storage_path) && (
+                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                    {s.external_url && (
+                      <Button asChild variant="outline" className="w-full sm:w-auto">
+                        <a href={s.external_url} target="_blank" rel="noopener noreferrer">
+                          <ExternalLink className="h-4 w-4 mr-2" />Open link
+                        </a>
+                      </Button>
+                    )}
+                    {s.storage_path && (
                       <>
-                        <Button size="sm" onClick={() => decide(s, true)}>
-                          <Check className="h-3 w-3 mr-1" />Approve
+                        <Button variant="outline" className="w-full sm:w-auto" onClick={() => openFile(s.storage_path!)}>
+                          <Download className="h-4 w-4 mr-2" />Open / Download file
                         </Button>
-                        <Button size="sm" variant="outline" onClick={() => decide(s, false)}>
-                          <X className="h-3 w-3 mr-1" />Reject
+                        <Button variant="outline" className="w-full sm:w-auto" onClick={() => copyLink(s.storage_path!)}>
+                          <Copy className="h-4 w-4 mr-2" />Copy link (1h)
                         </Button>
                       </>
                     )}
-                    <Button size="sm" variant="ghost" onClick={() => deleteSubmission(s)}>
-                      <Trash2 className="h-3 w-3" />
+                  </div>
+                )}
+
+                {s.reject_reason && (
+                  <p className="rounded-md border-l-4 border-orange-500 bg-orange-500/10 p-3 text-sm whitespace-pre-wrap break-words">
+                    <span className="font-semibold">Reviewer note:</span> {s.reject_reason}
+                  </p>
+                )}
+
+                <div className="space-y-2 border-t pt-3">
+                  <Input
+                    aria-label={`Reviewer note for ${s.title}`}
+                    placeholder="Short note for the partner (optional)"
+                    value={notes[s.id] ?? s.reject_reason ?? ""}
+                    onChange={(e) => setNotes((n) => ({ ...n, [s.id]: e.target.value }))}
+                  />
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Button className="w-full sm:w-auto" disabled={deciding === s.id} onClick={() => decide(s, "approved")}>
+                      <Check className="h-4 w-4 mr-2" />Approve
+                    </Button>
+                    <Button className="w-full sm:w-auto" variant="outline" disabled={deciding === s.id}
+                      onClick={() => decide(s, "changes_requested")}>
+                      <MessageSquareWarning className="h-4 w-4 mr-2" />Request changes
+                    </Button>
+                    <Button className="w-full sm:w-auto" variant="outline" disabled={deciding === s.id}
+                      onClick={() => decide(s, "rejected")}>
+                      <X className="h-4 w-4 mr-2" />Reject
                     </Button>
                   </div>
                 </div>
@@ -267,10 +316,12 @@ export default function AdminMarketing() {
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    pending: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-    approved: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
-    rejected: "bg-destructive/15 text-destructive",
+  const map: Record<string, { label: string; cls: string }> = {
+    pending: { label: "Pending", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-400" },
+    approved: { label: "Approved", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" },
+    changes_requested: { label: "Changes requested", cls: "bg-orange-500/15 text-orange-700 dark:text-orange-400" },
+    rejected: { label: "Rejected", cls: "bg-destructive/15 text-destructive" },
   };
-  return <span className={`text-xs px-2 py-0.5 rounded-full ${map[status] || ""}`}>{status}</span>;
+  const m = map[status] ?? { label: status, cls: "" };
+  return <span className={`text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${m.cls}`}>{m.label}</span>;
 }
