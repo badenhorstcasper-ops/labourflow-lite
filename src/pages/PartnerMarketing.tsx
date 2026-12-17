@@ -11,7 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Loader2, Upload, Trash2 } from "lucide-react";
+import { Loader2, Upload, Trash2, Copy, Check } from "lucide-react";
 import BackHomeBar from "@/components/BackHomeBar";
 
 type Asset = { name: string; size: number };
@@ -46,6 +46,7 @@ export default function PartnerMarketing() {
   const [textBody, setTextBody] = useState("");
   const [share, setShare] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -157,7 +158,31 @@ export default function PartnerMarketing() {
     return <div className="min-h-screen flex items-center justify-center"><Loader2 className="animate-spin" /></div>;
   }
 
-  const shareLink = `https://app.inreco.co.za/?ref=${referralCode}`;
+  const shareLink = referralCode ? `https://app.inreco.co.za/?ref=${referralCode}` : "https://app.inreco.co.za";
+
+  const pitches = [
+    {
+      key: "existing",
+      label: "For existing business clients",
+      text: `Hi! Hope business is going well. Quick one, and it doesn't compete with anything I already do for you: I've started recommending iNRECO, a Pocket Labour Consultant app for SA employers. You get 24/7 South African labour-law guidance, plus disciplinary and HR documents (warnings, hearing notices, contracts) ready in minutes. There's a 7-day free trial with no card needed, and after that it's from R259/month. Have a look here: ${shareLink}`,
+    },
+    {
+      key: "new",
+      label: "For a new business owner",
+      text: `Hi, if you employ staff in SA, this could save you a lot of stress. iNRECO gives you quick, compliant labour-law answers and ready-to-use HR templates, without paying high retainer fees. Try it free for 7 days (no card needed): ${shareLink}`,
+    },
+  ];
+
+  async function copyPitch(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      toast.success("Copied — paste it into WhatsApp");
+      setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 2000);
+    } catch {
+      toast.error("Could not copy — press and hold the message to copy it.");
+    }
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -198,13 +223,52 @@ export default function PartnerMarketing() {
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="official" className="mt-4">
+          <TabsContent value="official" className="mt-4 space-y-4">
+            <Card>
+              <CardHeader><CardTitle>Ready-to-send WhatsApp messages</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  Tap Copy, then paste into WhatsApp. Your referral link is already included.
+                </p>
+                {pitches.map((m) => (
+                  <div key={m.key} className="rounded-lg border bg-muted/30 p-4">
+                    <p className="text-sm font-semibold">{m.label}</p>
+                    <p className="mt-2 whitespace-pre-wrap break-words text-sm text-foreground/90">{m.text}</p>
+                    <Button
+                      className="mt-3 w-full sm:w-auto"
+                      variant={copiedKey === m.key ? "secondary" : "default"}
+                      onClick={() => copyPitch(m.key, m.text)}
+                    >
+                      {copiedKey === m.key
+                        ? <><Check className="h-4 w-4 mr-2" />Copied!</>
+                        : <><Copy className="h-4 w-4 mr-2" />Copy</>}
+                    </Button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex flex-wrap items-center gap-2">
+                  Downloadable Client-Pitch Video
+                  <Badge variant="secondary">Coming soon</Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm text-muted-foreground">
+                  A short, WhatsApp-ready client-pitch video will appear here shortly for you to
+                  download and share with prospective clients.
+                </p>
+              </CardContent>
+            </Card>
+
             <Card>
               <CardHeader><CardTitle>Approved iNRECO assets</CardTitle></CardHeader>
               <CardContent>
                 {official.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    Marketing artwork is being prepared and will appear here shortly.
+                    Additional flyers and social artwork will appear here once uploaded.
                   </p>
                 ) : (
                   <ul className="divide-y">

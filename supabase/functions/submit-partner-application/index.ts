@@ -116,14 +116,76 @@ Deno.serve(async (req) => {
     accepted_user_agent: user_agent || null,
   });
 
-  await admin.from("notification_log").insert([
-    { recipient_email: "info@inreco.co.za", type: "partner_application", status: "queued" },
-  ]);
+  const submitted = new Date().toISOString();
+  const b = (k: string) => clean(banking[k], 120);
 
-  // Return an application summary so the browser can open the applicant's
-  // email client with a fully pre-filled message to info@inreco.co.za.
+  // Notify the iNRECO team by email. This must never fail the application:
+  // it is already saved, and the browser offers a fallback when email_sent is false.
+  let email_sent = false;
+  let emailError: string | null = null;
+  try {
+    const { data: sendData, error: sendErr } = await admin.functions.invoke("send-transactional-email", {
+      body: {
+        templateName: "partner-application",
+        recipientEmail: "info@inreco.co.za",
+        idempotencyKey: `partner-app-${sp.id}`,
+        templateData: {
+          id: sp.id,
+          full_name,
+          email,
+          phone,
+          id_number,
+          bank_name: b("bank_name"),
+          account_holder: b("account_holder"),
+          account_number: b("account_number"),
+          branch_code: b("branch_code"),
+          account_type: b("account_type"),
+          agreement_version,
+          signed_name: accepted_full_name,
+          submitted,
+        },
+      },
+    });
+    if (sendErr) {
+      emailError = sendErr.message || "send failed";
+    } else if ((sendData as { success?: boolean } | null)?.success !== true) {
+      emailError = "email was not accepted for sending";
+    } else {
+      // Accepted into the outgoing queue. Only report it as sent when the most
+      // recent finished email actually went out — otherwise the sender address
+      // is not working yet and the applicant must see the fallback.
+      const { data: last } = await admin
+        .from("email_send_log")
+        .select("status")
+        .in("status", ["sent", "dlq", "failed"])
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (last?.status === "sent") email_sent = true;
+      else emailError = "sender address not delivering yet";
+    }
+  } catch (e) {
+    emailError = e instanceof Error ? e.message : "send failed";
+  }
+  if (emailError) console.error("partner application email not sent", emailError);
+
+  try {
+    await admin.from("notification_log").insert([
+      {
+        recipient_email: "info@inreco.co.za",
+        type: "partner_application",
+        status: email_sent ? "sent" : "failed",
+        error: emailError,
+        sent_at: email_sent ? submitted : null,
+      },
+    ]);
+  } catch (e) {
+    console.error("notification_log insert failed", e);
+  }
+
   return json({
     ok: true,
+    email_sent,
     application: {
       id: sp.id,
       full_name,
@@ -133,7 +195,7 @@ Deno.serve(async (req) => {
       banking,
       agreement_version,
       signed_name: accepted_full_name,
-      timestamp: new Date().toISOString(),
+      timestamp: submitted,
     },
   });
 });

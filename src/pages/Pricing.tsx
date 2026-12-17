@@ -182,6 +182,22 @@ const Pricing = () => {
   const reason = searchParams.get("reason");
   const reasonMessage = reason ? REASON_MESSAGES[reason] : null;
   const [referralCode, setReferralCode] = useState<string | null>(null);
+  const [refInput, setRefInput] = useState("");
+  const refInputInvalid = refInput !== "" && !/^INR-[A-Z0-9]{4,12}$/.test(refInput);
+  // Optional partner code: never blocks the trial or checkout.
+  const onRefInput = (raw: string) => {
+    const value = raw.trim().toUpperCase();
+    setRefInput(value);
+    if (!value) {
+      try { localStorage.removeItem("inreco.ref"); } catch (_) {}
+      setReferralCode(null);
+    } else if (/^INR-[A-Z0-9]{4,12}$/.test(value)) {
+      try { localStorage.setItem("inreco.ref", value); } catch (_) {}
+      setReferralCode(value);
+    } else {
+      setReferralCode(null);
+    }
+  };
   const [interval, setBillingInterval] = useState<"monthly" | "yearly">("monthly");
   const offer = useTrialOffer();
   const offerActive = offer.eligible && interval === "monthly";
@@ -202,10 +218,11 @@ const Pricing = () => {
       const up = urlRef.toUpperCase();
       try { localStorage.setItem("inreco.ref", up); } catch (_) {}
       setReferralCode(up);
+      setRefInput(up);
     } else {
       try {
         const stored = localStorage.getItem("inreco.ref");
-        if (stored) setReferralCode(stored);
+        if (stored) { setReferralCode(stored); setRefInput(stored); }
       } catch (_) {}
     }
   }, [searchParams]);
@@ -357,7 +374,30 @@ const Pricing = () => {
             </div>
           )}
 
-  
+          <div className="mx-auto mb-8 max-w-md rounded-lg border bg-card p-4">
+            <Label htmlFor="partner-ref-code" className="text-sm">
+              Have a partner referral code? (optional)
+            </Label>
+            <Input
+              id="partner-ref-code"
+              placeholder="e.g. INR-XXXXXX"
+              value={refInput}
+              onChange={(e) => onRefInput(e.target.value)}
+              autoCapitalize="characters"
+              autoComplete="off"
+              spellCheck={false}
+              className="mt-2 font-mono"
+              aria-describedby="partner-ref-hint"
+            />
+            <p id="partner-ref-hint" className="mt-2 text-xs text-muted-foreground" aria-live="polite">
+              {refInputInvalid
+                ? "Partner codes start with INR- — leave blank if you don't have one"
+                : referralCode
+                  ? "Code added — your partner will be credited."
+                  : "Leave blank if you don't have one."}
+            </p>
+          </div>
+
           {offer.eligible && (
             <div className="mx-auto mb-6 max-w-2xl rounded-lg border border-primary/40 bg-primary/10 px-4 py-4 text-center">
               <p className="text-base font-semibold text-foreground">

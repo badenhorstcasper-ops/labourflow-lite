@@ -24,6 +24,7 @@ export default function PartnerApply() {
   const [busy, setBusy] = useState(false);
   const [mailtoHref, setMailtoHref] = useState("");
   const [summaryText, setSummaryText] = useState("");
+  const [emailSent, setEmailSent] = useState(true);
 
   const [full_name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -104,7 +105,7 @@ export default function PartnerApply() {
           },
         },
       });
-      const payload = data as { ok?: boolean; error?: string; application?: ApplicationSummary } | null;
+      const payload = data as { ok?: boolean; error?: string; email_sent?: boolean; application?: ApplicationSummary } | null;
       if (error || payload?.error || !payload?.application) {
         toast.error(payload?.error || error?.message || "Could not submit — please try again.");
         return;
@@ -116,9 +117,8 @@ export default function PartnerApply() {
         const url = new URL(href);
         setSummaryText(decodeURIComponent(url.search.split("body=")[1] || ""));
       } catch { /* no-op */ }
+      setEmailSent(payload.email_sent !== false);
       setStep(4);
-      // Auto-open the user's email app with the message pre-filled.
-      setTimeout(() => { window.location.href = href; }, 300);
     } catch {
       toast.error("Could not submit — please try again.");
     } finally {
@@ -151,6 +151,15 @@ export default function PartnerApply() {
           Solo R50 · Business R90 · Professional R250 · Enterprise R900 per active subscriber.
         </p>
 
+        <div className="mb-6 flex items-start gap-3 rounded-lg border border-success/40 bg-success/10 p-4" role="note">
+          <span className="shrink-0 rounded-full bg-success px-3 py-1 text-xs font-bold uppercase tracking-wide text-success-foreground">
+            Free to join
+          </span>
+          <p className="text-sm text-foreground">
+            Joining the Partner Programme is <b>100% free</b> — no joining fee and no monthly cost to participate.
+          </p>
+        </div>
+
         <div className="flex items-center gap-2 mb-6">
           {[1, 2, 3, 4].map((n) => (
             <div key={n} className={`h-2 flex-1 rounded ${step >= (n as Step) ? "bg-primary" : "bg-muted"}`} />
@@ -163,7 +172,7 @@ export default function PartnerApply() {
               {step === 1 && "About you"}
               {step === 2 && "ID and banking"}
               {step === 3 && "Partner Agreement"}
-              {step === 4 && "Submitted"}
+              {step === 4 && "Application received"}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -283,30 +292,37 @@ export default function PartnerApply() {
             {step === 4 && (
               <div className="text-center space-y-4 py-4">
                 <div className="text-5xl">✅</div>
-                <p className="font-medium">Thanks {full_name.split(" ")[0]}! Your application is saved.</p>
+                <p className="text-xl font-semibold">Application received!</p>
                 <div className="rounded-md border bg-muted/30 p-4 text-sm text-left space-y-2">
-                  <p className="font-semibold">One last step</p>
                   <p>
-                    Your email app should have opened with a ready-to-send message to
-                    <span className="font-mono"> info@inreco.co.za</span>. Just tap <b>Send</b> —
-                    that's how iNRECO gets notified.
+                    Thanks {full_name.split(" ")[0]} — your application has been saved
+                    {emailSent ? " and sent to the iNRECO team" : ""}.
                   </p>
-                  <p>If nothing opened, use one of the buttons below:</p>
+                  <p>Applications are usually reviewed and approved within 2 business days.</p>
+                  <p>
+                    Once approved, you'll receive a welcome email with your unique
+                    <span className="font-mono"> INR-</span> referral code.
+                  </p>
                 </div>
-                <div className="flex flex-col gap-2">
-                  {mailtoHref && (
-                    <a href={mailtoHref}>
-                      <Button className="w-full">Open my email app now</Button>
-                    </a>
-                  )}
-                  <Button variant="outline" onClick={copySummary}>
-                    Copy the message instead
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  You'll get a welcome email with your unique referral code once your application is approved
-                  (usually within 2 business days).
-                </p>
+                {!emailSent && (
+                  <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-left space-y-3">
+                    <p>
+                      We couldn't notify the iNRECO team automatically. To speed things up, please send
+                      your details to <span className="font-mono">info@inreco.co.za</span> using one of
+                      these buttons.
+                    </p>
+                    <div className="flex flex-col gap-2">
+                      {mailtoHref && (
+                        <Button asChild className="w-full">
+                          <a href={mailtoHref}>Open my email app</a>
+                        </Button>
+                      )}
+                      <Button variant="outline" onClick={copySummary}>
+                        Copy application details
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 <Button variant="ghost" onClick={() => nav("/")}>Back to home</Button>
               </div>
             )}
