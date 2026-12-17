@@ -49,6 +49,7 @@ export default function PartnerMarketing() {
   const [share, setShare] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [downloadingVideo, setDownloadingVideo] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -80,7 +81,7 @@ export default function PartnerMarketing() {
       limit: 200, sortBy: { column: "name", order: "asc" },
     });
     setOfficial((data ?? [])
-      .filter((f) => f.name && !f.name.startsWith("."))
+      .filter((f) => f.name && !f.name.startsWith(".") && !OFFICIAL_VIDEO_FILES.has(f.name))
       .map((f) => ({ name: f.name, size: f.metadata?.size ?? 0 })));
   }
 
@@ -101,6 +102,28 @@ export default function PartnerMarketing() {
     const { data, error } = await supabase.storage.from("partner-marketing").createSignedUrl(path, 60);
     if (error || !data?.signedUrl) { toast.error("Could not prepare download."); return; }
     window.open(data.signedUrl, "_blank");
+  }
+
+  async function downloadClientAd(file: string) {
+    setDownloadingVideo(file);
+    try {
+      const { data, error } = await supabase.storage
+        .from("partner-marketing")
+        .createSignedUrl(`official/${file}`, 300, { download: file });
+      if (error || !data?.signedUrl) throw error ?? new Error("No signed URL returned");
+
+      const link = document.createElement("a");
+      link.href = data.signedUrl;
+      link.download = file;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast.success("Your download should start now.");
+    } catch {
+      toast.error("Could not prepare download.");
+    } finally {
+      setDownloadingVideo(null);
+    }
   }
 
   async function submitUpload() {
@@ -180,11 +203,30 @@ export default function PartnerMarketing() {
     },
   ];
 
+  const codeSuffix = referralCode ? ` Partner code: ${referralCode}.` : "";
+  const ctas = [
+    {
+      key: "cta-video",
+      label: "Video Caption CTA (WhatsApp / Facebook / TikTok)",
+      text: `Need 24/7 South African labour-law answers and ready HR templates? Start your 7-day free trial — no card needed. Plans from R259/mo: ${shareLink}${codeSuffix}`,
+    },
+    {
+      key: "cta-social",
+      label: "Facebook / Social Post CTA (SME Owners)",
+      text: `Tired of CCMA stress and high retainer fees? iNRECO helps SA business owners handle staff issues with practical labour-law guidance and ready HR documents. Start your 7-day free trial — no card needed: ${shareLink}${codeSuffix}`,
+    },
+    {
+      key: "cta-sectors",
+      label: "Retail, Hospitality & Trades CTA",
+      text: `Running a shop, restaurant, pub or trade team? Get help with warnings, hearings and leave without the usual admin stress. Start your 7-day free trial — no card needed: ${shareLink}${codeSuffix}`,
+    },
+  ];
+
   async function copyPitch(key: string, text: string) {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      toast.success("Copied — paste it into WhatsApp");
+      toast.success("Copied — ready to paste");
       setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 2000);
     } catch {
       toast.error("Could not copy — press and hold the message to copy it.");
@@ -213,9 +255,13 @@ export default function PartnerMarketing() {
         <div className="rounded-md border-l-4 border-amber-500 bg-amber-500/10 p-4 text-sm">
           <p className="font-semibold text-amber-700 dark:text-amber-400">Rules for your own adverts</p>
           <p className="mt-1 text-foreground/90">
-            You may create your own ads, but any advert mentioning iNRECO
-            <b> must be approved by admin before you use it</b>. Upload it below — you'll see it appear
-            here as "Approved" once we've checked it. Running unapproved ads breaches the Partner Agreement.
+            You’re welcome to download the official CARA logo and create your own ads or CTAs using any AI or design tool.
+            Every custom ad must be emailed to{" "}
+            <a className="font-semibold underline" href="mailto:info@inreco.co.za?subject=CARA%20Partner%20Ad%20Approval">
+              info@inreco.co.za
+            </a>{" "}
+            for approval before posting. Upload it below too — you’ll see it appear here as "Approved" once we’ve checked it.
+            Running unapproved ads breaches the Partner Agreement.
           </p>
         </div>
 
@@ -232,7 +278,7 @@ export default function PartnerMarketing() {
 
           <TabsContent value="official" className="mt-4 space-y-4">
             <Card>
-              <CardHeader><CardTitle>Ready-to-send WhatsApp messages</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Ready-to-send WhatsApp messages & CTAs</CardTitle></CardHeader>
               <CardContent className="space-y-4">
                 <p className="text-sm text-muted-foreground">
                   Tap Copy, then paste into WhatsApp. Your referral link is already included.
@@ -252,6 +298,26 @@ export default function PartnerMarketing() {
                     </Button>
                   </div>
                 ))}
+                <div className="border-t pt-4">
+                  <p className="mb-3 text-sm font-semibold">Calls to Action (CTAs)</p>
+                  <div className="space-y-3">
+                    {ctas.map((cta) => (
+                      <div key={cta.key} className="rounded-lg border bg-muted/30 p-4">
+                        <p className="text-sm font-semibold">{cta.label}</p>
+                        <p className="mt-2 whitespace-pre-wrap break-words text-sm text-foreground/90">{cta.text}</p>
+                        <Button
+                          className="mt-3 w-full sm:w-auto"
+                          variant={copiedKey === cta.key ? "secondary" : "default"}
+                          onClick={() => copyPitch(cta.key, cta.text)}
+                        >
+                          {copiedKey === cta.key
+                            ? <><Check className="h-4 w-4 mr-2" />Copied!</>
+                            : <><Copy className="h-4 w-4 mr-2" />Copy</>}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </CardContent>
             </Card>
 
@@ -279,9 +345,45 @@ export default function PartnerMarketing() {
             </Card>
 
             <Card>
+              <CardHeader><CardTitle>Approved CARA Client Ad Videos</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  Choose a ready-made ad for your audience and share it with your referral link.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {CLIENT_AD_VIDEOS.map((video) => (
+                    <div key={video.file} className="rounded-lg border bg-muted/30 p-4">
+                      <p className="font-semibold">{video.title}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">{video.description}</p>
+                      <Button
+                        variant="outline"
+                        className="mt-3 w-full"
+                        disabled={downloadingVideo === video.file}
+                        onClick={() => downloadClientAd(video.file)}
+                        aria-label={`Download ${video.title}`}
+                      >
+                        {downloadingVideo === video.file
+                          ? <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          : <Download className="h-4 w-4 mr-2" />}
+                        {downloadingVideo === video.file ? "Preparing…" : "Download"}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
               <CardHeader><CardTitle>Official Brand Assets</CardTitle></CardHeader>
               <CardContent>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <p className="mb-4 rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
+                  Designing your own ad with the logo? Email every custom ad to{" "}
+                  <a className="font-semibold text-primary underline" href="mailto:info@inreco.co.za?subject=CARA%20Partner%20Ad%20Approval">
+                    info@inreco.co.za
+                  </a>{" "}
+                  for approval before posting.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   {BRAND_ASSETS.map((a) => (
                     <div key={a.file} className="flex flex-col rounded-lg border bg-muted/30 p-3">
                       <img
@@ -444,10 +546,22 @@ export default function PartnerMarketing() {
   );
 }
 
+const CLIENT_AD_VIDEOS = [
+  { file: "cara_retail_en_4x5.mp4", title: "Retail Ad (4:5)", description: "For shops, supermarkets & retail employers" },
+  { file: "cara_resto_en_4x5.mp4", title: "Hospitality / Restaurants & Pubs Ad (4:5)", description: "For restaurants, pubs, cafés & hospitality" },
+  { file: "cara_trades_en_4x5.mp4", title: "Trades Ad (4:5)", description: "For plumbing, electrical, construction & trade teams" },
+  { file: "cara_jingle_combined_4x5.mp4", title: "Jingle Ad (4:5)", description: "Catchy brand jingle video for social feeds" },
+  { file: "v1_newlogo.mp4", title: "Phone-Screen Demo Ad v1", description: "Quick in-hand CARA app walkthrough" },
+  { file: "v2_newlogo.mp4", title: "Phone-Screen Demo Ad v2", description: "Alternate CARA phone-screen ad" },
+];
+
+const OFFICIAL_VIDEO_FILES = new Set(CLIENT_AD_VIDEOS.map((video) => video.file));
+
 const BRAND_ASSETS = [
   { file: "new_logo_inreco_cara.jpg", title: "Official CARA Logo", subtitle: "Official iNRECO CARA logo (JPG)" },
   { file: "cara_phone_inreco_fb_link_1200x628.png", title: "Facebook Link Image (1200×628)", subtitle: "1.91:1 Facebook link preview (PNG)" },
   { file: "cara_partner_client_pitch_4x5_cover.jpg", title: "Video Cover Image", subtitle: "4:5 video cover / social post (JPG)" },
+  { file: "cara_phone_inreco_white.png", title: "CARA White-Background Image", subtitle: "Clean product graphic for custom ads (PNG)" },
 ];
 
 function CopyBlock({ text }: { text: string }) {
