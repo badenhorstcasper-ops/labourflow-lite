@@ -28,6 +28,11 @@ export async function functionErrorMessage(error: unknown) {
 }
 
 export function submitPreparedCheckout(actionUrl: string, fields: Record<string, string>) {
+  // Paystack returns a direct hosted checkout URL with empty fields.
+  if (Object.keys(fields).length === 0 || actionUrl.includes("paystack.com")) {
+    window.location.assign(actionUrl);
+    return;
+  }
   const form = document.createElement("form");
   form.method = "POST";
   form.action = actionUrl;
