@@ -64,7 +64,8 @@ export default function DocumentsPage() {
   }
 
   async function copyLink(token: string) {
-    const url = `${window.location.origin}/d/${token}`;
+    const base = typeof window !== "undefined" && window.location.hostname.endsWith("inreco.co.za") ? window.location.origin : "https://app.inreco.co.za";
+    const url = `${base}/d/${token}`;
     await navigator.clipboard.writeText(url);
     toast.success("Share link copied");
   }

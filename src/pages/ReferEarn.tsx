@@ -103,7 +103,7 @@ export default function ReferEarn() {
                 className="w-full rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
                 onFocus={(e) => e.currentTarget.select()}
               />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button onClick={copy} disabled={!code} className="shrink-0">
                   <Copy className="mr-2 h-4 w-4" /> Copy link
                 </Button>
