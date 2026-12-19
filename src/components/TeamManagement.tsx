@@ -231,6 +231,7 @@ export function TeamManagement() {
             No team members yet. Use “Invite Member” to add someone.
           </p>
         ) : (
+          <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
@@ -261,6 +262,7 @@ export function TeamManagement() {
               ))}
             </TableBody>
           </Table>
+          </div>
         )}
       </CardContent>
     </Card>

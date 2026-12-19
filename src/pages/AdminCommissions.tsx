@@ -140,7 +140,8 @@ export default function AdminCommissions() {
             <CardHeader><CardTitle>All payouts</CardTitle></CardHeader>
             <CardContent>
               {calcs.length === 0 ? <p className="text-sm text-muted-foreground">No calculations yet — run one above.</p> : (
-                <table className="w-full text-sm">
+                <div className="overflow-x-auto">
+<table className="w-full text-sm">
                   <thead className="text-left text-muted-foreground border-b">
                     <tr><th className="py-2">Month</th><th>Salesperson</th><th>Code</th><th>Subs</th><th>Cancel</th><th>Amount</th><th>Status</th><th></th></tr>
                   </thead>
@@ -168,6 +169,7 @@ export default function AdminCommissions() {
                     })}
                   </tbody>
                 </table>
+</div>
               )}
             </CardContent>
           </Card>
@@ -178,7 +180,8 @@ export default function AdminCommissions() {
         <Card>
           <CardHeader><CardTitle>All salespeople</CardTitle></CardHeader>
           <CardContent>
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+<table className="w-full text-sm">
               <thead className="text-left text-muted-foreground border-b">
                 <tr><th className="py-2">Name</th><th>Email</th><th>Code</th><th>Status</th><th>Notice ends</th><th></th></tr>
               </thead>
@@ -207,6 +210,7 @@ export default function AdminCommissions() {
                 ))}
               </tbody>
             </table>
+</div>
           </CardContent>
         </Card>
       )}
@@ -220,7 +224,7 @@ export default function AdminCommissions() {
             ) : (
               <ul className="divide-y">
                 {salespeople.filter(s => s.status === "pending_approval").map(s => (
-                  <li key={s.id} className="py-3 flex justify-between items-center">
+                  <li key={s.id} className="py-3 flex flex-wrap justify-between items-center gap-2">
                     <div>
                       <div className="font-medium">{s.full_name}</div>
                       <div className="text-xs text-muted-foreground">{s.email} · {s.phone} · applied {new Date(s.created_at).toLocaleDateString()}</div>
@@ -243,7 +247,8 @@ export default function AdminCommissions() {
           <CardHeader><CardTitle>Commission rates</CardTitle></CardHeader>
           <CardContent>
             <p className="text-sm text-muted-foreground mb-3">Current monthly commission per active subscriber, per plan.</p>
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+<table className="w-full text-sm">
               <thead className="text-left text-muted-foreground border-b"><tr><th className="py-2">Plan</th><th>Amount (ZAR)</th><th>Active from</th><th>Active to</th></tr></thead>
               <tbody>
                 {rates.map(r => (
@@ -256,6 +261,7 @@ export default function AdminCommissions() {
                 ))}
               </tbody>
             </table>
+</div>
             <p className="text-xs text-muted-foreground mt-4">To change rates, contact your developer — historical months keep the rate that was active on the transaction date.</p>
           </CardContent>
         </Card>

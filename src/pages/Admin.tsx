@@ -92,6 +92,7 @@ export default function AdminPage() {
         </div>
         <div className="flex gap-2 flex-wrap">
           <a href="/app"><Button variant="outline" aria-label="Home"><Home className="h-4 w-4" /></Button></a>
+          <a href="/admin/analytics"><Button>Owner analytics →</Button></a>
           <a href="/admin/overview"><Button variant="outline">Owner overview →</Button></a>
           <a href="/admin/commissions"><Button variant="outline">Commissions →</Button></a>
           <a href="/admin/marketing"><Button variant="outline">Marketing →</Button></a>

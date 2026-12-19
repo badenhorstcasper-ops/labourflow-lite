@@ -37,7 +37,15 @@ export default function PaymentsStopped() {
       setRows([]);
       return;
     }
-    setRows((data?.rows ?? []) as Row[]);
+    const filtered = ((data?.rows ?? []) as Row[]).filter((r) => {
+      if (r.status === "active") {
+        const note = (r.payfast_note || "").toLowerCase();
+        const year = r.paid_until ? new Date(r.paid_until).getFullYear() : 0;
+        if (note.includes("owner lifetime") || year >= 2050) return false;
+      }
+      return true;
+    });
+    setRows(filtered);
   }
 
   useEffect(() => {

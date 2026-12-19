@@ -176,6 +176,7 @@ export default function PartnerPortal() {
             {calcs.length === 0 ? (
               <p className="text-sm text-muted-foreground">No payouts yet — get sharing!</p>
             ) : (
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="text-left text-muted-foreground border-b">
                   <tr><th className="py-2">Month</th><th>Subscribers</th><th>Cancellations</th><th>Amount</th><th>Status</th></tr>
@@ -196,6 +197,7 @@ export default function PartnerPortal() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </CardContent>
         </Card>

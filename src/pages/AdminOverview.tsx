@@ -94,6 +94,7 @@ export default function AdminOverview() {
           <p className="text-sm text-muted-foreground">Subscribers, direct vs partner-driven signups, and every partner's activity.</p>
         </div>
         <div className="flex gap-2 flex-wrap">
+          <Link to="/admin/analytics"><Button size="sm">Owner analytics →</Button></Link>
           <Link to="/admin"><Button variant="outline" size="sm">Full admin →</Button></Link>
           <Link to="/admin/health"><Button variant="outline" size="sm">Live app health →</Button></Link>
         </div>

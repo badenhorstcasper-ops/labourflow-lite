@@ -40,6 +40,7 @@ const PartnerMarketing = lazyWithRetry(() => import("@/pages/PartnerMarketing"))
 const AdminCommissions = lazyWithRetry(() => import("@/pages/AdminCommissions"));
 const AdminSalespersonNew = lazyWithRetry(() => import("@/pages/AdminSalespersonNew"));
 const AdminOverview = lazyWithRetry(() => import("@/pages/AdminOverview"));
+const AdminAnalytics = lazyWithRetry(() => import("@/pages/AdminAnalytics"));
 const AdminPartnerDecision = lazyWithRetry(() => import("@/pages/AdminPartnerDecision"));
 const AdminMarketing = lazyWithRetry(() => import("@/pages/AdminMarketing"));
 const AdminHealth = lazyWithRetry(() => import("@/pages/AdminHealth"));
@@ -136,6 +137,7 @@ function AppRoutes() {
       <Route path="/partner/agreement" element={<PartnerAgreement />} />
       <Route path="/partner/marketing" element={<PartnerMarketing />} />
       <Route path="/admin/overview" element={<AdminOverview />} />
+      <Route path="/admin/analytics" element={<AdminAnalytics />} />
       <Route path="/admin/partner-decision" element={<AdminPartnerDecision />} />
       <Route path="/admin/marketing" element={<AdminMarketing />} />
       <Route path="/admin/health" element={<AdminHealth />} />

@@ -48,7 +48,7 @@ async function loadCompanyProfile(): Promise<CompanyProfile> {
 }
 
 function shareUrl(token: string) {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const origin = typeof window !== "undefined" && window.location.hostname.endsWith("inreco.co.za") ? window.location.origin : "https://app.inreco.co.za";
   return `${origin}/d/${token}`;
 }
 
