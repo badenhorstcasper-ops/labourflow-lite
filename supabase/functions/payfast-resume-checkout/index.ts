@@ -4,14 +4,15 @@ import {
   PLAN_NAMES,
   PLAN_PRICES,
   type PlanName,
-  buildCheckoutFields,
   checkoutItemName,
-  payfastCredentials,
   safeOrigin,
-  signFields,
 } from "../_shared/payfast.ts";
+import {
+  TRIAL_VERIFY_CENTS,
+  initializePaystackTransaction,
+  paystackPlanCode,
+} from "../_shared/paystack.ts";
 
-/** A scan-to-pay code stays valid for this long, then it must be refreshed. */
 const SESSION_MINUTES = 30;
 
 function json(body: Record<string, unknown>, status = 200) {
@@ -44,7 +45,7 @@ Deno.serve(async (req) => {
   const admin = createClient(supabaseUrl, serviceKey);
   const { data: tx } = await admin
     .from("payfast_transactions")
-    .select("m_payment_id, email, plan_name, amount, billing_date, referral_code, status, created_at, pay_mode")
+    .select("m_payment_id, email, plan_name, amount, billing_date, referral_code, status, created_at, pay_mode, billing_interval")
     .eq("m_payment_id", reference)
     .maybeSingle();
 
@@ -63,12 +64,8 @@ Deno.serve(async (req) => {
     return json({ error: "This payment link is not valid." }, 400);
   }
 
-  const { mode, merchantId, merchantKey, passphrase, actionUrl } = payfastCredentials();
-  if (mode === "live" && merchantKey.length !== 13) {
-    return json({ error: "Payments are being finalised. Please try again shortly." }, 500);
-  }
-
   const payNow = tx.pay_mode === "now";
+  const interval: "monthly" | "yearly" = tx.billing_interval === "yearly" ? "yearly" : "monthly";
   const fullAmount = PLAN_PRICES[planName as PlanName];
   const trialDays = Math.max(
     1,
@@ -76,32 +73,37 @@ Deno.serve(async (req) => {
       (new Date(`${tx.billing_date}T00:00:00Z`).getTime() - new Date(tx.created_at as string).getTime()) / 86400000,
     ),
   );
+  const origin = safeOrigin(req);
 
-  const baseFields = buildCheckoutFields({
-    merchantId,
-    merchantKey,
-    origin: safeOrigin(req),
-    notifyUrl: `${supabaseUrl}/functions/v1/payfast-webhook`,
-    email: String(tx.email || ""),
-    mPaymentId: String(tx.m_payment_id),
-    planName,
-    amountToday: payNow ? Number(tx.amount) || 0 : 0,
-    recurringAmount: fullAmount,
-    billingDate: String(tx.billing_date),
-    itemName: checkoutItemName(planName, payNow, trialDays),
-    referralCode: (tx.referral_code as string | null) ?? null,
-    paymentMethod: null,
-  });
+  try {
+    const amountCents = payNow ? Math.round((Number(tx.amount) || fullAmount) * 100) : TRIAL_VERIFY_CENTS;
+    const planCode = payNow ? paystackPlanCode(planName, interval) : undefined;
+    const initialized = await initializePaystackTransaction({
+      email: String(tx.email || ""),
+      amountCents,
+      reference: String(tx.m_payment_id),
+      callbackUrl: `${origin}/payment-success?plan=${encodeURIComponent(planName)}&m=${encodeURIComponent(String(tx.m_payment_id))}`,
+      planCode,
+      metadata: {
+        app: "cara",
+        plan_name: planName,
+        pay_mode: payNow ? "now" : "trial",
+        billing_interval: interval,
+        billing_date: String(tx.billing_date),
+        item_name: checkoutItemName(planName, payNow, trialDays),
+      },
+    });
 
-  const fields = await signFields(baseFields, passphrase);
-
-  return json({
-    actionUrl,
-    fields,
-    planName,
-    amountToday: payNow ? Number(tx.amount) || 0 : 0,
-    recurringAmount: fullAmount,
-    payNow,
-    billingDate: tx.billing_date,
-  });
+    return json({
+      authorizationUrl: initialized.authorizationUrl,
+      actionUrl: initialized.authorizationUrl,
+      fields: {},
+      planName,
+      amountToday: payNow ? Number(tx.amount) || fullAmount : 0,
+      recurringAmount: fullAmount,
+      billingDate: String(tx.billing_date),
+    });
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : "Could not resume checkout." }, 502);
+  }
 });

@@ -53,7 +53,7 @@ const PaymentSuccess = () => {
         return;
       }
 
-      // PayFast only sends people back here after a successful transaction, but
+      // Paystack only sends people back here after a successful transaction, but
       // its confirmation message can lag. Rather than lock the customer out,
       // open the app straight away and let the confirmation catch up.
       if (attempts >= 4) {
@@ -96,11 +96,11 @@ const PaymentSuccess = () => {
             {paymentStatus === "complete"
               ? "Your plan is active and ready to use."
               : paymentStatus === "provisional"
-                ? "You're in. Your access is open now while PayFast finishes confirming — nothing more for you to do."
+                ? "You're in. Your access is open now while Paystack finishes confirming — nothing more for you to do."
                 : paymentStatus === "delayed"
-                  ? "PayFast is taking a little longer to confirm. Open the app and try again — if anything is still locked, email info@inreco.co.za and we'll sort it out right away."
+                  ? "Paystack is taking a little longer to confirm. Open the app and try again — if anything is still locked, email info@inreco.co.za and we'll sort it out right away."
                   : paymentId
-                    ? "PayFast is confirming your payment. This usually takes a few seconds."
+                    ? "Paystack is confirming your payment. This usually takes a few seconds."
                     : "Your plan is being linked to your account."}
           </p>
           <Button asChild>

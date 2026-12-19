@@ -111,9 +111,20 @@ Deno.serve(async (req) => {
     });
   }
 
-  let remoteDetail = "skipped_no_token_or_passphrase";
+  let remoteDetail = "skipped_no_token";
   let remoteOk = true;
-  if (sub.payfast_token && PAYFAST_PASSPHRASE) {
+  if (sub.payfast_token?.startsWith("paystack:")) {
+    const { disablePaystackSubscription } = await import("../_shared/paystack.ts");
+    const r = await disablePaystackSubscription(sub.payfast_token.slice("paystack:".length));
+    remoteOk = r.ok;
+    remoteDetail = r.detail;
+    if (!r.ok) {
+      return new Response(
+        JSON.stringify({ error: "paystack_cancel_failed", detail: remoteDetail }),
+        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+  } else if (sub.payfast_token && !sub.payfast_token.startsWith("paystack_auth:") && PAYFAST_PASSPHRASE) {
     const r = await callPayfastCancel(sub.payfast_token);
     remoteOk = r.ok;
     remoteDetail = r.detail;

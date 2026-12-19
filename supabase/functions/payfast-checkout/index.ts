@@ -5,18 +5,19 @@ import {
   PLAN_NAMES,
   PLAN_PRICES,
   type PlanName,
-  buildCheckoutFields,
   checkoutItemName,
-  payfastCredentials,
   safeOrigin,
-  signFields,
 } from "../_shared/payfast.ts";
+import {
+  TRIAL_VERIFY_CENTS,
+  initializePaystackTransaction,
+  paystackPlanCode,
+} from "../_shared/paystack.ts";
 import { annualPrice, decideTrialOffer, offerFirstMonthPrice } from "../_shared/offers.ts";
 
 const TRIAL_DAYS = 7;
 /** Someone who arrives through a friend's invite link gets double the trial. */
 const REFERRED_TRIAL_DAYS = 14;
-/** PayFast will not process a card payment below this amount. */
 const MIN_CHARGE_ZAR = 5;
 
 function json(body: Record<string, unknown>, status = 200) {
@@ -87,11 +88,9 @@ Deno.serve(async (req) => {
     return json({ error: "Please enter a valid email address before starting the trial." }, 400);
   }
 
-  // Optional wallet / scan-to-pay pre-selection ('ap', 'gp', 'mp').
   const rawMethod = typeof body.paymentMethod === "string" ? body.paymentMethod.trim().toLowerCase() : "";
   const paymentMethod = ALLOWED_PAYMENT_METHODS.has(rawMethod) ? rawMethod : null;
 
-  // Referral code (optional). Validate against an active salesperson.
   let referralCode: string | null = null;
   const rawRef = typeof body.referralCode === "string" ? body.referralCode.trim().toUpperCase() : "";
   if (rawRef && /^INR-[A-Z0-9]{4,12}$/.test(rawRef)) {
@@ -105,20 +104,7 @@ Deno.serve(async (req) => {
     if (sp?.id) referralCode = rawRef;
   }
 
-  const { mode, merchantId, merchantKey, passphrase, actionUrl } = payfastCredentials();
-
-  if (mode === "live" && merchantKey.length !== 13) {
-    return json(
-      {
-        error: "PayFast needs the full 13-character merchant key before live trials can start.",
-        details: `The saved key is ${merchantKey.length} characters long.`,
-      },
-      500,
-    );
-  }
-
   const origin = safeOrigin(req);
-  // "now" = pay today and start billing immediately. "trial" = free days first.
   const payNow = typeof body.mode === "string" && body.mode.toLowerCase() === "now";
   const interval: "monthly" | "yearly" = body.interval === "yearly" && payNow ? "yearly" : "monthly";
   const fullAmount = interval === "yearly"
@@ -126,8 +112,7 @@ Deno.serve(async (req) => {
     : PLAN_PRICES[planName as PlanName];
   const admin = createClient(supabaseUrl, serviceKey);
 
-  // 20% off the first month for people finishing (or who finished) a free trial.
-  // The server decides eligibility — the app only asks.
+  // 20% off first month for users converting from a free trial
   let offerKind: string | null = null;
   let firstPaymentBase = fullAmount;
   if (authedUser.id && payNow && interval === "monthly" && body.applyOffer === true) {
@@ -147,7 +132,6 @@ Deno.serve(async (req) => {
     }
   }
 
-  // Someone who joined through a friend's invite link gets 14 free days.
   let trialDays = TRIAL_DAYS;
   if (authedUser.id) {
     const { data: invited } = await admin
@@ -159,7 +143,6 @@ Deno.serve(async (req) => {
     if (invited?.id) trialDays = REFERRED_TRIAL_DAYS;
   }
 
-  // Referral credit the buyer has earned comes off this payment automatically.
   let creditApplied = 0;
   const creditIds: string[] = [];
   if (authedUser.id && payNow) {
@@ -182,13 +165,13 @@ Deno.serve(async (req) => {
   const amount = Math.max(0, firstPaymentBase - creditApplied);
   const billingDate = payNow ? new Date().toISOString().slice(0, 10) : trialBillingDate(trialDays);
   const mPaymentId = globalThis.crypto.randomUUID();
-  const notifyUrl = `${supabaseUrl}/functions/v1/payfast-webhook`;
+
   const { error: txError } = await admin.from("payfast_transactions").insert({
     user_id: authedUser.id,
     email,
     m_payment_id: mPaymentId,
     plan_name: planName,
-    amount,
+    amount: payNow ? amount : 1, // R1.00 card verification charge (auto-refunded on trial authorization)
     status: "pending",
     billing_date: billingDate,
     referral_code: referralCode,
@@ -200,11 +183,10 @@ Deno.serve(async (req) => {
   });
 
   if (txError) {
-    console.error("Could not create PayFast tracking record", txError);
+    console.error("Could not create tracking record", txError);
     return json({ error: "Checkout could not start. Please try again." }, 500);
   }
 
-  // Hold the credit against this checkout so it cannot be spent twice.
   if (creditIds.length) {
     await admin
       .from("referral_credits")
@@ -212,29 +194,46 @@ Deno.serve(async (req) => {
       .in("id", creditIds);
   }
 
-  const baseFields = buildCheckoutFields({
-    merchantId,
-    merchantKey,
-    origin,
-    notifyUrl,
-    email,
-    mPaymentId,
-    planName,
-    amountToday: payNow ? amount : 0,
-    recurringAmount: fullAmount,
-    billingDate,
-    itemName: checkoutItemName(planName, payNow, trialDays) + (interval === "yearly" ? " (annual)" : ""),
-    referralCode,
-    paymentMethod,
-    interval,
-  });
+  try {
+    // For full-price immediate subscriptions, attach the Paystack Plan Code directly.
+    // For trials (7 or 14 days), authorize R1.00 today (auto-refunded) and create the
+    // Paystack Subscription with start_date = billingDate in paystack-webhook on charge.success.
+    const isDiscountedFirstMonth = payNow && amount !== fullAmount;
+    const planCode = payNow && !isDiscountedFirstMonth ? paystackPlanCode(planName, interval) : undefined;
+    const amountCents = payNow ? Math.round(amount * 100) : TRIAL_VERIFY_CENTS;
+    const itemName = checkoutItemName(planName, payNow, trialDays) + (interval === "yearly" ? " (annual)" : "");
 
-  const fields = await signFields(baseFields, passphrase);
+    const initialized = await initializePaystackTransaction({
+      email,
+      amountCents,
+      reference: mPaymentId,
+      callbackUrl: `${origin}/payment-success?plan=${encodeURIComponent(planName)}&m=${encodeURIComponent(mPaymentId)}`,
+      planCode,
+      metadata: {
+        app: "cara",
+        plan_name: planName,
+        pay_mode: payNow ? "now" : "trial",
+        billing_interval: interval,
+        billing_date: billingDate,
+        trial_days: payNow ? 0 : trialDays,
+        preferred_method: paymentMethod ?? "all",
+        cancel_action: `${origin}/payment-cancelled?m=${encodeURIComponent(mPaymentId)}`,
+        custom_fields: [
+          { display_name: "Plan", variable_name: "plan", value: itemName },
+          { display_name: "Merchant", variable_name: "merchant", value: "Casper Badenhorst t/a iNRECO Consulting" },
+        ],
+      },
+    });
 
-  return json({
-    actionUrl,
-    fields,
-    billingDate,
-    mPaymentId,
-  });
+    return json({
+      authorizationUrl: initialized.authorizationUrl,
+      actionUrl: initialized.authorizationUrl,
+      fields: {},
+      billingDate,
+      mPaymentId,
+    });
+  } catch (e) {
+    console.error("Paystack initialize failed", e);
+    return json({ error: e instanceof Error ? e.message : "Checkout could not start. Please try again." }, 502);
+  }
 });
